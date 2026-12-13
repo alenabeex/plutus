@@ -10,9 +10,9 @@ function makeDb(): Database.Database {
       sort INTEGER DEFAULT 0, grp TEXT, icon TEXT
     );
     CREATE TABLE transactions (
-      id INTEGER PRIMARY KEY, account_id INTEGER, date TEXT, name TEXT, merchant TEXT,
+      id INTEGER PRIMARY KEY, account_id INTEGER, plaid_txn_id TEXT, date TEXT, name TEXT, merchant TEXT,
       amount REAL, category_id INTEGER, pending INTEGER DEFAULT 0,
-      txn_class TEXT, date_override TEXT
+      txn_class TEXT, date_override TEXT, amount_override REAL
     );
     CREATE TABLE budget_months (month TEXT PRIMARY KEY);
     -- cashflowView LEFT JOINs accounts for the drill-down source-account
@@ -95,11 +95,33 @@ describe("cashflowView", () => {
     const v = cashflowView("2026-07", d);
     expect(v.income).toEqual([
       { label: "Acme Corp", value: 5200, txns: [
-        { id: 2, date: "2026-07-31", label: "Acme Corp", value: 2600, account: "" },
-        { id: 1, date: "2026-07-15", label: "Acme Corp", value: 2600, account: "" },
+        { id: 2, date: "2026-07-31", label: "Acme Corp", value: 2600, account: "", manual: true },
+        { id: 1, date: "2026-07-15", label: "Acme Corp", value: 2600, account: "", manual: true },
       ]},
     ]);
     expect(v.totalIncome).toBe(5200);
+  });
+
+  it("flags only account-less, plaid-less rows as manual (the Delete gate)", () => {
+    d.prepare(`INSERT INTO transactions (id, account_id, plaid_txn_id, date, name, amount, txn_class)
+               VALUES (50, 1, 'p-1', '2026-07-05', 'Bank row', 9, 'expense')`).run();
+    txn(d, { date: "2026-07-06", name: "Cash row", amount: 5, txn_class: "expense" });
+    const txns = cashflowView("2026-07", d).expenses.flatMap((r) => r.txns);
+    expect(txns.find((t) => t.label === "Bank row")).not.toHaveProperty("manual");
+    expect(txns.find((t) => t.label === "Cash row")?.manual).toBe(true);
+  });
+
+  it("shows an overridden amount in rows and totals, and reports the bank's", () => {
+    d.prepare(`INSERT INTO transactions (id, account_id, plaid_txn_id, date, name, amount, txn_class, amount_override)
+               VALUES (60, 1, 'p-9', '2026-07-05', 'Dinner', 80, 'expense', 30)`).run();
+    const v = cashflowView("2026-07", d);
+    expect(v.totalExpenses).toBe(30);
+    expect(v.expenses[0].txns[0]).toMatchObject({ value: 30, bankAmount: 80 });
+  });
+
+  it("carries no bankAmount on a row that was never edited", () => {
+    txn(d, { date: "2026-07-06", name: "Plain", amount: 5, txn_class: "expense" });
+    expect(cashflowView("2026-07", d).expenses[0].txns[0]).not.toHaveProperty("bankAmount");
   });
 
   it("ignores pending and other months; a transfer counts in no total", () => {

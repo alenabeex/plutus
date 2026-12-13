@@ -48,6 +48,8 @@ export interface CashflowTxn {
   value: number;   // display sign: positive dollars for both income and expenses
   account: string; // source account, 'Chase Checking ···1187' — '' when unknown
   bankDate?: string; // set only when the user re-dated the row: the bank's own date
+  bankAmount?: number; // set only when the user changed a bank row's amount: the bank's own (positive dollars)
+  manual?: true;     // set only on manual cash entries — the only rows the ⋯ menu can Delete
 }
 
 /** Expense grouping in Cash Flow. Needs = recurring obligations, Wants =

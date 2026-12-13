@@ -146,8 +146,8 @@ function localMonthEnd(): string {
 // Actions popover for one transaction — anchored to its own ⋯ button so
 // each txn row owns its outside-click-close listener independently (same
 // idiom as the header's Export popover / plusRef, just one instance per
-// row instead of one for the whole view). Three rows: Rename · Category ·
-// Month (Alena 2026-11-14). Rename swaps the rows for an input; Category
+// row instead of one for the whole view). Rows: Edit · Category ·
+// Month (Alena 2026-11-14). Edit swaps the rows for name (+ amount, manual entries only) fields; Category
 // opens the TxnPickerModal — destinations live in their own modal, grouped
 // Income / Needs / Wants / Business / Savings / Other / Disputed, not inline
 // here;
@@ -155,7 +155,7 @@ function localMonthEnd(): string {
 // entry for whatever month that date falls in.
 function TxnRow({
   t, rowLabel, area, isOpen,
-  onToggle, onClose, onOpenPicker, onRename, onSetDate,
+  onToggle, onClose, onOpenPicker, onEdit, onSetDate, onDelete,
 }: {
   t: CashflowTxn;
   rowLabel: string;
@@ -164,13 +164,26 @@ function TxnRow({
   onToggle: () => void;
   onClose: () => void;
   onOpenPicker: () => void;
-  onRename: (label: string) => void;
+  onEdit: (label: string, amount?: number) => void;
   onSetDate: (date: string) => void;
+  onDelete: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const [renaming, setRenaming] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [labelDraft, setLabelDraft] = useState(t.label);
+  const [amountDraft, setAmountDraft] = useState(String(t.value));
   const [dating, setDating] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [dateDraft, setDateDraft] = useState(t.date);
+  const parsedAmount = Number(amountDraft);
+  const editChanged = labelDraft.trim() !== t.label || parsedAmount !== t.value;
+  const editValid = labelDraft.trim().length > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const saveEdit = () => {
+    if (!editValid) return;
+    if (!editChanged) { setEditing(false); return; }
+    onClose();
+    onEdit(labelDraft.trim(), parsedAmount);
+  };
   const saveDate = (date: string) => {
     if (!date || date === t.date) { setDating(false); return; }
     onClose();
@@ -194,8 +207,9 @@ function TxnRow({
   }, [isOpen, onClose]);
 
   // popover closed → next open starts on the action rows, not a stale input
-  if (!isOpen && renaming) setRenaming(false);
+  if (!isOpen && editing) setEditing(false);
   if (!isOpen && dating) setDating(false);
+  if (!isOpen && confirmingDelete) setConfirmingDelete(false);
 
   return (
     <div
@@ -229,23 +243,70 @@ function TxnRow({
               borderRadius: 14, boxShadow: "0 8px 30px rgba(16,17,20,.12)", width: 230,
             }}
           >
-            {renaming ? (
-              <input
-                type="text"
-                autoFocus
-                defaultValue={t.label}
-                maxLength={80}
-                aria-label="Rename transaction"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const v = (e.target as HTMLInputElement).value.trim();
-                    if (v) { onClose(); onRename(v); }
-                  }
-                  if (e.key === "Escape") setRenaming(false);
-                }}
-                className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
-                style={{ border: `1px solid ${MUTED}`, color: INK, background: "#fff" }}
-              />
+            {editing ? (
+              <div key="edit" className="text-left"
+                   onKeyDown={(e) => {
+                     if (e.key === "Enter") saveEdit();
+                     if (e.key === "Escape") { e.stopPropagation(); setEditing(false); }
+                   }}>
+                <label className="mb-1 block text-[11px]" style={{ color: MUTED }} htmlFor={`txn-label-${t.id}`}>Name</label>
+                <input
+                  id={`txn-label-${t.id}`}
+                  type="text"
+                  autoFocus
+                  value={labelDraft}
+                  maxLength={80}
+                  onChange={(e) => setLabelDraft(e.target.value)}
+                  className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
+                  style={{ border: `1px solid ${MUTED}`, color: INK, background: CARD }}
+                />
+                <label className="mb-1 mt-2 block text-[11px]" style={{ color: MUTED }} htmlFor={`txn-amount-${t.id}`}>Amount ($)</label>
+                <input
+                  id={`txn-amount-${t.id}`}
+                  type="number"
+                  inputMode="decimal"
+                  min="0.01"
+                  step="0.01"
+                  value={amountDraft}
+                  onChange={(e) => setAmountDraft(e.target.value)}
+                  className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
+                  style={{ border: `1px solid ${MUTED}`, color: INK, background: CARD }}
+                />
+                <button
+                  type="button"
+                  className="mt-2 w-full rounded-full py-1.5 text-xs font-semibold"
+                  style={{ background: INK, color: CARD, cursor: editValid ? "pointer" : "default", opacity: editValid ? 1 : 0.5 }}
+                  disabled={!editValid}
+                  onClick={saveEdit}
+                >
+                  Save
+                </button>
+                {t.bankAmount !== undefined && (
+                  <button type="button" style={MENU_ITEM} {...menuItemHover} className="mt-1"
+                          onClick={() => { onClose(); onEdit(labelDraft.trim() || t.label, t.bankAmount!); }}>
+                    Reset to bank amount ({usd(t.bankAmount)})
+                  </button>
+                )}
+              </div>
+            ) : confirmingDelete ? (
+              /* destructive + permanent, so one explicit confirm step */
+              <div key="delete" className="text-left">
+                <p className="mb-2 px-1 text-xs" style={{ color: INK }}>
+                  Delete “{t.label}”? This can’t be undone.
+                </p>
+                <button
+                  type="button"
+                  className="w-full rounded-full py-1.5 text-xs font-semibold"
+                  style={{ background: INK, color: CARD, cursor: "pointer" }}
+                  onClick={() => { onClose(); onDelete(); }}
+                >
+                  Delete
+                </button>
+                <button type="button" style={MENU_ITEM} {...menuItemHover} className="mt-1"
+                        onClick={() => setConfirmingDelete(false)}>
+                  Cancel
+                </button>
+              </div>
             ) : dating ? (
               /* keyed: without it React reuses a menu row's <button> node
                  for Save, and MENU_ITEM's inline `all: unset` — which the
@@ -292,8 +353,9 @@ function TxnRow({
               /* stacked full-width rows with the Export menu's SOFT row
                  hover — the app's one popover standard (Alena, 2026-07-29) */
               <div key="menu" className="text-left">
-                <button type="button" style={MENU_ITEM} {...menuItemHover} onClick={() => setRenaming(true)}>
-                  Rename
+                <button type="button" style={MENU_ITEM} {...menuItemHover}
+                        onClick={() => { setLabelDraft(t.label); setAmountDraft(String(t.value)); setEditing(true); }}>
+                  Edit
                 </button>
                 <button
                   type="button"
@@ -324,6 +386,13 @@ function TxnRow({
                     </span>
                   </span>
                 </button>
+                {/* manual cash entries only — a bank row would just re-sync */}
+                {t.manual && (
+                  <button type="button" style={MENU_ITEM} {...menuItemHover}
+                          onClick={() => setConfirmingDelete(true)}>
+                    Delete
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -370,7 +439,7 @@ function rowIcon(label: string, area: CashflowArea, chosen?: string | null): Luc
 
 function Row({
   row, total, open, onToggle, valueColor, area,
-  openTxnMenu, onToggleTxnMenu, onCloseTxnMenu, onOpenPicker, onRenameTxn, onSetTxnDate,
+  openTxnMenu, onToggleTxnMenu, onCloseTxnMenu, onOpenPicker, onEditTxn, onSetTxnDate, onDeleteTxn,
   onEdit,
 }: {
   row: CashflowRow; total: number; open: boolean; onToggle: () => void; valueColor: string;
@@ -379,8 +448,9 @@ function Row({
   onToggleTxnMenu: (id: number) => void;
   onCloseTxnMenu: () => void;
   onOpenPicker: (target: PickerTarget) => void;
-  onRenameTxn: (id: number, label: string) => void;
+  onEditTxn: (id: number, label: string, amount?: number) => void;
   onSetTxnDate: (id: number, date: string) => void;
+  onDeleteTxn: (id: number) => void;
   /** edit mode: clicking the row opens the category modal instead of drilling */
   onEdit?: () => void;
 }) {
@@ -457,8 +527,9 @@ function Row({
               onToggle={() => onToggleTxnMenu(t.id)}
               onClose={onCloseTxnMenu}
               onOpenPicker={() => onOpenPicker({ id: t.id, area, rowLabel: row.label, txnLabel: t.label })}
-              onRename={(label) => onRenameTxn(t.id, label)}
+              onEdit={(label, amount) => onEditTxn(t.id, label, amount)}
               onSetDate={(date) => onSetTxnDate(t.id, date)}
+              onDelete={() => onDeleteTxn(t.id)}
             />
           ))}
           {area === "expense" && (
@@ -1298,18 +1369,24 @@ export default function BudgetView({
     setOpenTxnMenu(null);
   }, []);
 
-  // Rename a transaction's display label from its row popover.
-  const onRenameTxn = useCallback(
-    async (id: number, label: string) => {
+  // Edit a transaction from its row popover: name, plus amount on manual entries.
+  const onEditTxn = useCallback(
+    async (id: number, label: string, amount?: number) => {
       setOpenTxnMenu(null);
+      setTxnError(null);
       const res = await fetch("/api/transactions", {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, action: "rename", label }),
+        body: JSON.stringify({ id, action: "edit", label, amount }),
       });
       if (res.status === 401) { onLocked(); return; }
-      if (res.ok) await loadMonth();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setTxnError(typeof body.error === "string" ? body.error : "Couldn't save the edit");
+        return;
+      }
+      await loadMonth();
     },
     [onLocked, loadMonth],
   );
@@ -1331,6 +1408,28 @@ export default function BudgetView({
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         setTxnError(typeof body.error === "string" ? body.error : "Couldn't change the date");
+        return;
+      }
+      await loadMonth();
+    },
+    [onLocked, loadMonth],
+  );
+
+  // Delete a manual cash entry (⋯ menu → Delete, manual rows only).
+  const onDeleteTxn = useCallback(
+    async (id: number) => {
+      setOpenTxnMenu(null);
+      setTxnError(null);
+      const res = await fetch("/api/transactions", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.status === 401) { onLocked(); return; }
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setTxnError(typeof body.error === "string" ? body.error : "Couldn't delete the entry");
         return;
       }
       await loadMonth();
@@ -1476,7 +1575,7 @@ export default function BudgetView({
                open={openRow === `i:${row.label}`}
                onToggle={() => setOpenRow(openRow === `i:${row.label}` ? null : `i:${row.label}`)}
                openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-               onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+               onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
         ))}
       </div>
 
@@ -1511,7 +1610,7 @@ export default function BudgetView({
                    open={openRow === `e:${row.label}`}
                    onToggle={() => setOpenRow(openRow === `e:${row.label}` ? null : `e:${row.label}`)}
                    openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-                   onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+                   onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
             ))}
           </>
         )}
@@ -1523,7 +1622,7 @@ export default function BudgetView({
                    open={openRow === `e:${row.label}`}
                    onToggle={() => setOpenRow(openRow === `e:${row.label}` ? null : `e:${row.label}`)}
                    openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-                   onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+                   onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
             ))}
           </>
         )}
@@ -1537,7 +1636,7 @@ export default function BudgetView({
                    open={openRow === `e:${row.label}`}
                    onToggle={() => setOpenRow(openRow === `e:${row.label}` ? null : `e:${row.label}`)}
                    openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-                   onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+                   onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
             ))}
           </>
         )}
@@ -1549,7 +1648,7 @@ export default function BudgetView({
                  open={openRow === "d:Disputed"}
                  onToggle={() => setOpenRow(openRow === "d:Disputed" ? null : "d:Disputed")}
                  openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-                 onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+                 onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
           </div>
         )}
         {/* Transfer folder — everything set aside as a transfer: the
@@ -1562,7 +1661,7 @@ export default function BudgetView({
                  open={openRow === "t:Transfer"}
                  onToggle={() => setOpenRow(openRow === "t:Transfer" ? null : "t:Transfer")}
                  openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-                 onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate} />
+                 onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn} />
           </div>
         )}
       </div>
@@ -1607,7 +1706,7 @@ export default function BudgetView({
                open={openRow === `s:${row.label}`}
                onToggle={() => setOpenRow(openRow === `s:${row.label}` ? null : `s:${row.label}`)}
                openTxnMenu={openTxnMenu} onToggleTxnMenu={onToggleTxnMenu} onCloseTxnMenu={onCloseTxnMenu}
-               onOpenPicker={setPicker} onRenameTxn={onRenameTxn} onSetTxnDate={onSetTxnDate}
+               onOpenPicker={setPicker} onEditTxn={onEditTxn} onSetTxnDate={onSetTxnDate} onDeleteTxn={onDeleteTxn}
                onEdit={editingSavings ? () => setEditSaved(row) : undefined} />
         ))}
       </div>
