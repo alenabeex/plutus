@@ -3,6 +3,7 @@ import { requireUnlocked, withRefreshedSession, withJsonErrors } from "@/lib/aut
 import { db } from "@/lib/db";
 import { addManualTxn, ManualTxnError, type ManualTxnInput } from "@/lib/add-manual-txn";
 import { deleteManualTxn, ManualTxnDeleteError } from "@/lib/delete-manual-txn";
+import { editTxn, TxnEditError } from "@/lib/edit-txn";
 import { setTxnDate, TxnDateError } from "@/lib/set-txn-date";
 import { uncategorizeTxn } from "@/lib/category-ops";
 import { isValidMonthKey } from "@/lib/format";
@@ -32,15 +33,16 @@ export const runtime = "nodejs";
 //  - "date": re-date the transaction so it counts as an entry for that
 //    date's month (lib/set-txn-date — the tested seam). The bank's date is
 //    untouched; setting it back to the bank date clears the edit.
-//  - "rename": override the transaction's display label. Writes `merchant`
-//    (the display COALESCE prefers it), so future rule-learning keys on the
-//    name the user actually recognizes.
+//  - "edit": change the display label (writes `merchant`, which the display
+//    COALESCE prefers, so future rule-learning keys on the name the user
+//    recognizes) and, on manual cash entries only, the amount. lib/edit-txn
+//    is the tested seam.
 type Body =
   | { id: number; action: "category"; categoryId: number }
   | { id: number; action: "dispute" }
   | { id: number; action: "move"; to: "income" | "saved" | "expense" | "disputed" | "transfer"; categoryId?: number | null }
   | { id: number; action: "date"; date: string }
-  | { id: number; action: "rename"; label: string };
+  | { id: number; action: "edit"; label: string; amount?: number };
 
 export const PUT = withJsonErrors(async (req: NextRequest) => {
   const locked = requireUnlocked(req);
@@ -140,14 +142,19 @@ export const PUT = withJsonErrors(async (req: NextRequest) => {
     return withRefreshedSession(req, { ok: true });
   }
 
-  if (body.action === "rename") {
-    const label = typeof (body as { label?: string }).label === "string"
-      ? (body as { label: string }).label.trim()
-      : "";
-    if (!label || label.length > 80) {
-      return NextResponse.json({ ok: false, error: "Label must be 1–80 characters" }, { status: 400 });
+  if (body.action === "edit") {
+    const { label, amount } = body as { label?: unknown; amount?: unknown };
+    if (typeof label !== "string" || (amount !== undefined && typeof amount !== "number")) {
+      return NextResponse.json({ ok: false, error: "invalid label or amount" }, { status: 400 });
     }
-    d.prepare(`UPDATE transactions SET merchant = ? WHERE id = ?`).run(label, body.id);
+    try {
+      editTxn(d, body.id, { label, amount });
+    } catch (e) {
+      if (e instanceof TxnEditError) {
+        return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
+      }
+      throw e;
+    }
     return withRefreshedSession(req, { ok: true });
   }
 
