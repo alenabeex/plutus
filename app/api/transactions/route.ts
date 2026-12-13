@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUnlocked, withRefreshedSession, withJsonErrors } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { addManualTxn, ManualTxnError, type ManualTxnInput } from "@/lib/add-manual-txn";
+import { deleteManualTxn, ManualTxnDeleteError } from "@/lib/delete-manual-txn";
 import { setTxnDate, TxnDateError } from "@/lib/set-txn-date";
 import { uncategorizeTxn } from "@/lib/category-ops";
 import { isValidMonthKey } from "@/lib/format";
@@ -195,6 +196,28 @@ export const POST = withJsonErrors(async (req: NextRequest) => {
     return withRefreshedSession(req, { ok: true, id });
   } catch (e) {
     if (e instanceof ManualTxnError) {
+      return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
+    }
+    throw e;
+  }
+});
+
+// Delete a manual cash entry (⋯ menu → Delete). lib/delete-manual-txn is the
+// tested seam; bank-synced rows are refused there (400), not deleted.
+export const DELETE = withJsonErrors(async (req: NextRequest) => {
+  const locked = requireUnlocked(req);
+  if (locked) return locked;
+
+  const raw = await req.json().catch(() => null);
+  const id = typeof raw === "object" && raw !== null ? (raw as { id?: unknown }).id : undefined;
+  if (typeof id !== "number") {
+    return NextResponse.json({ ok: false, error: "id is required" }, { status: 400 });
+  }
+  try {
+    deleteManualTxn(db(), id);
+    return withRefreshedSession(req, { ok: true });
+  } catch (e) {
+    if (e instanceof ManualTxnDeleteError) {
       return NextResponse.json({ ok: false, error: e.message }, { status: 400 });
     }
     throw e;

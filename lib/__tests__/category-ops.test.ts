@@ -24,7 +24,7 @@ function makeDb(): Database.Database {
       kind TEXT, institution TEXT, cashflow_role TEXT
     );
     CREATE TABLE transactions (
-      id INTEGER PRIMARY KEY, account_id INTEGER, date TEXT, name TEXT, merchant TEXT,
+      id INTEGER PRIMARY KEY, account_id INTEGER, plaid_txn_id TEXT, date TEXT, name TEXT, merchant TEXT,
       amount REAL, category_id INTEGER, pending INTEGER DEFAULT 0,
       txn_class TEXT, date_override TEXT, no_auto_category INTEGER DEFAULT 0
     );
