@@ -149,6 +149,11 @@ function migrate(d: Database.Database) {
   // date. `date` itself stays Plaid's — sync rewrites it. Read through
   // TXN_DATE_SQL / TXN_MONTH_SQL (lib/derive), written by lib/set-txn-date.
   if (!txnCols.has("date_override")) d.exec(`ALTER TABLE transactions ADD COLUMN date_override TEXT`);
+  // Amount override (2026-12): the amount the user corrected on a bank
+  // transaction, signed like `amount`. NULL = the bank's amount. `amount`
+  // stays Plaid's — a "modified" event rewrites it — so the edit lives here
+  // and cashflowView reads COALESCE(amount_override, amount).
+  if (!txnCols.has("amount_override")) d.exec(`ALTER TABLE transactions ADD COLUMN amount_override REAL`);
   // cashflow_month was this column's month-only predecessor. It never
   // reached main, but a dev database that ran that branch has it: carry any
   // value over as the 1st of that month, then drop the column.

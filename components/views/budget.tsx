@@ -176,13 +176,13 @@ function TxnRow({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [dateDraft, setDateDraft] = useState(t.date);
   const parsedAmount = Number(amountDraft);
-  const editChanged = labelDraft.trim() !== t.label || (t.manual === true && parsedAmount !== t.value);
-  const editValid = labelDraft.trim().length > 0 && (!t.manual || (Number.isFinite(parsedAmount) && parsedAmount > 0));
+  const editChanged = labelDraft.trim() !== t.label || parsedAmount !== t.value;
+  const editValid = labelDraft.trim().length > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0;
   const saveEdit = () => {
     if (!editValid) return;
     if (!editChanged) { setEditing(false); return; }
     onClose();
-    onEdit(labelDraft.trim(), t.manual ? parsedAmount : undefined);
+    onEdit(labelDraft.trim(), parsedAmount);
   };
   const saveDate = (date: string) => {
     if (!date || date === t.date) { setDating(false); return; }
@@ -260,22 +260,18 @@ function TxnRow({
                   className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
                   style={{ border: `1px solid ${MUTED}`, color: INK, background: CARD }}
                 />
-                {t.manual && (
-                  <>
-                    <label className="mb-1 mt-2 block text-[11px]" style={{ color: MUTED }} htmlFor={`txn-amount-${t.id}`}>Amount ($)</label>
-                    <input
-                      id={`txn-amount-${t.id}`}
-                      type="number"
-                      inputMode="decimal"
-                      min="0.01"
-                      step="0.01"
-                      value={amountDraft}
-                      onChange={(e) => setAmountDraft(e.target.value)}
-                      className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
-                      style={{ border: `1px solid ${MUTED}`, color: INK, background: CARD }}
-                    />
-                  </>
-                )}
+                <label className="mb-1 mt-2 block text-[11px]" style={{ color: MUTED }} htmlFor={`txn-amount-${t.id}`}>Amount ($)</label>
+                <input
+                  id={`txn-amount-${t.id}`}
+                  type="number"
+                  inputMode="decimal"
+                  min="0.01"
+                  step="0.01"
+                  value={amountDraft}
+                  onChange={(e) => setAmountDraft(e.target.value)}
+                  className="w-full rounded-lg px-2 py-1.5 text-xs text-left"
+                  style={{ border: `1px solid ${MUTED}`, color: INK, background: CARD }}
+                />
                 <button
                   type="button"
                   className="mt-2 w-full rounded-full py-1.5 text-xs font-semibold"
@@ -285,6 +281,12 @@ function TxnRow({
                 >
                   Save
                 </button>
+                {t.bankAmount !== undefined && (
+                  <button type="button" style={MENU_ITEM} {...menuItemHover} className="mt-1"
+                          onClick={() => { onClose(); onEdit(labelDraft.trim() || t.label, t.bankAmount!); }}>
+                    Reset to bank amount ({usd(t.bankAmount)})
+                  </button>
+                )}
               </div>
             ) : confirmingDelete ? (
               /* destructive + permanent, so one explicit confirm step */

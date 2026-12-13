@@ -14,7 +14,7 @@ function makeDb(): Database.Database {
     CREATE TABLE transactions (
       id INTEGER PRIMARY KEY, account_id INTEGER, plaid_txn_id TEXT, date TEXT, name TEXT, merchant TEXT,
       amount REAL, category_id INTEGER, pending INTEGER DEFAULT 0,
-      txn_class TEXT, date_override TEXT
+      txn_class TEXT, date_override TEXT, amount_override REAL
     );
     CREATE TABLE budget_months (
       month TEXT PRIMARY KEY, source TEXT DEFAULT 'app',

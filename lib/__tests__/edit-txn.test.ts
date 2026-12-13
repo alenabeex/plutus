@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import Database from "better-sqlite3-multiple-ciphers";
 import { addManualTxn } from "../add-manual-txn";
 import { editTxn, TxnEditError } from "../edit-txn";
+import { applyModifiedTxn } from "../apply-modified-txn";
 
 function makeDb(): Database.Database {
   const d = new Database(":memory:");
@@ -10,7 +11,7 @@ function makeDb(): Database.Database {
     CREATE TABLE transactions (
       id INTEGER PRIMARY KEY, account_id INTEGER, plaid_txn_id TEXT UNIQUE,
       date TEXT, name TEXT, merchant TEXT, amount REAL, category_id INTEGER,
-      pending INTEGER DEFAULT 0, txn_class TEXT, pfc TEXT, date_override TEXT
+      pending INTEGER DEFAULT 0, txn_class TEXT, pfc TEXT, date_override TEXT, amount_override REAL
     );
   `);
   return d;
@@ -44,11 +45,33 @@ describe("editTxn", () => {
     expect(row(d, id).amount).toBe(-25);
   });
 
-  it("refuses an amount change on a bank row (sync would overwrite it)", () => {
+  it("overrides a bank row's amount without touching what the bank said", () => {
     bank(d);
-    expect(() => editTxn(d, 7, { label: "Coffee", amount: 9 })).toThrow(TxnEditError);
+    editTxn(d, 7, { label: "Coffee", amount: 9 });
     expect(row(d, 7).amount).toBe(4);
-    expect(row(d, 7).merchant ?? null).toBeNull();
+    expect(row(d, 7).amount_override).toBe(9);
+  });
+
+  it("keeps a bank income row negative when overriding", () => {
+    d.prepare(`INSERT INTO transactions (id, account_id, plaid_txn_id, date, name, amount, txn_class)
+               VALUES (8, 1, 'p-2', '2026-10-01', 'PAYROLL', -2000, 'income')`).run();
+    editTxn(d, 8, { label: "Payroll", amount: 1800 });
+    expect(row(d, 8).amount_override).toBe(-1800);
+  });
+
+  it("clears the override when the amount is set back to the bank's", () => {
+    bank(d);
+    editTxn(d, 7, { label: "Coffee", amount: 9 });
+    editTxn(d, 7, { label: "Coffee", amount: 4 });
+    expect(row(d, 7).amount_override).toBeNull();
+  });
+
+  it("an override survives a Plaid 'modified' event", () => {
+    bank(d);
+    editTxn(d, 7, { label: "Coffee", amount: 9 });
+    applyModifiedTxn(d, 1, { plaidTxnId: "p-1", date: "2026-10-02", name: "COFFEE", merchant: null, amount: 4.5, pending: false, pfc: null });
+    expect(row(d, 7).amount).toBe(4.5);
+    expect(row(d, 7).amount_override).toBe(9);
   });
 
   it("rejects bad labels and amounts without changing the row", () => {

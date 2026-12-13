@@ -495,7 +495,9 @@ export function cashflowView(month: string, d: Database.Database = db()): Derive
     `SELECT t.id, COALESCE(t.date_override, t.date) date,
             CASE WHEN t.date_override IS NOT NULL THEN t.date END bank_date,
             COALESCE(NULLIF(TRIM(t.merchant), ''), t.name, '?') label,
-            t.amount, t.txn_class, c.name cat, c.grp, c.icon cat_icon,
+            COALESCE(t.amount_override, t.amount) amount,
+            CASE WHEN t.amount_override IS NOT NULL THEN ABS(t.amount) END bank_amount,
+            t.txn_class, c.name cat, c.grp, c.icon cat_icon,
             COALESCE(NULLIF(TRIM(a.nickname), ''), a.name) acct, a.mask,
             a.kind, a.institution, a.name acct_name, a.cashflow_role,
             (t.account_id IS NULL AND t.plaid_txn_id IS NULL) is_manual
@@ -506,7 +508,7 @@ export function cashflowView(month: string, d: Database.Database = db()): Derive
        AND t.txn_class IN ('income', 'expense', 'saved', 'excluded', 'transfer_manual', 'transfer')
      ORDER BY COALESCE(t.date_override, t.date) DESC, t.id DESC`,
   ).all(month) as {
-    id: number; date: string; bank_date: string | null; label: string; amount: number;
+    id: number; date: string; bank_date: string | null; label: string; amount: number; bank_amount: number | null;
     txn_class: "income" | "expense" | "saved" | "excluded" | "transfer_manual" | "transfer";
     cat: string | null; grp: string | null; cat_icon: string | null;
     acct: string | null; mask: string | null;
@@ -549,6 +551,7 @@ export function cashflowView(month: string, d: Database.Database = db()): Derive
     const txn = (value: number): CashflowTxn => ({
       id: r.id, date: r.date, label: r.label, value, account,
       ...(r.bank_date ? { bankDate: r.bank_date } : {}),
+      ...(r.bank_amount !== null ? { bankAmount: round2(r.bank_amount) } : {}),
       ...(r.is_manual ? { manual: true as const } : {}),
     });
     if (r.txn_class === "excluded") {

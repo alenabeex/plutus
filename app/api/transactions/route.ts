@@ -35,8 +35,8 @@ export const runtime = "nodejs";
 //    untouched; setting it back to the bank date clears the edit.
 //  - "edit": change the display label (writes `merchant`, which the display
 //    COALESCE prefers, so future rule-learning keys on the name the user
-//    recognizes) and, on manual cash entries only, the amount. lib/edit-txn
-//    is the tested seam.
+//    recognizes) and the amount (an override on bank rows, in place on
+//    manual ones). lib/edit-txn is the tested seam.
 type Body =
   | { id: number; action: "category"; categoryId: number }
   | { id: number; action: "dispute" }
